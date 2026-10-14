@@ -1,0 +1,31 @@
+/* Fork: per-half opacities for the codev wordmark. 0.112 is upstream's own
+   watermark weight (it nested opacity 0.16 over 0.7 on every glyph path).
+
+   The brand red needs more than that to read AS red at this weight: against the
+   dark background it lands within a few levels of the grey "co" half and the
+   two-tone disappears, while against the light one the same value already reads
+   pink. So "dev" is boosted, and by different amounts per theme. */
+[data-slot="wordmark-v2-co"] {
+  opacity: 0.112;
+}
+
+[data-slot="wordmark-v2-dev"] {
+  opacity: var(--wordmark-v2-dev-opacity, 0.224);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-component="wordmark-v2"] {
+    --wordmark-v2-dev-opacity: 0.336;
+  }
+}
+
+/* An explicit theme choice beats the OS preference: the app always stamps
+   data-color-scheme on <html> (packages/ui/src/theme/context.tsx), so both
+   directions need an override. Same pattern as components/logo.css. */
+[data-color-scheme="light"] [data-component="wordmark-v2"] {
+  --wordmark-v2-dev-opacity: 0.224;
+}
+
+[data-color-scheme="dark"] [data-component="wordmark-v2"] {
+  --wordmark-v2-dev-opacity: 0.336;
+}

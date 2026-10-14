@@ -1,0 +1,25 @@
+name: typecheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Run typecheck
+        # Concurrency capped: default (10) runs enough parallel tsgo compilers
+        # (opencode alone peaks ~4.6 GB) to OOM the 16 GB runner, which dies with
+        # "The runner has received a shutdown signal" instead of a type error.
+        # The runner has 4 cores, so the cap costs little wall time.
+        run: bun turbo typecheck --concurrency=3

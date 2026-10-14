@@ -1,0 +1,42 @@
+[data-component="logo-mark"] {
+  width: 16px;
+  aspect-ratio: 4/5;
+}
+
+/* Fork: the splash "C" is brand-locked, matching the `codev --mini` badge
+   (BRAND_MARK in packages/opencode/src/cli/cmd/run/theme.ts), the landing page
+   icon and the desktop app icon — the same glyph in the same red on every
+   surface. Unlike the wordmark's navy half this needs no dark-mode swap: red
+   clears 4:1 against both the light and dark background-base, so one
+   unconditional declaration covers every theme. `Mark` deliberately stays on
+   --icon-strong-base; see the note on the component. */
+[data-component="logo-splash"] {
+  --logo-splash: #ee0033;
+}
+
+/* Fork: the codev wordmark's two halves. Literal hex rather than theme tokens —
+   these are the landing page's brand colors (codev-landing-page app/globals.css
+   --color-brand-navy / --color-brand-red, mirrored in packages/tui/src/logo.ts
+   `brand`), and the wordmark is supposed to read the same everywhere. Only the
+   "co" half swaps, to the theme foreground on dark where navy goes muddy. */
+[data-component="logo-wordmark"] {
+  --logo-wordmark-co: #19224c;
+  --logo-wordmark-dev: #ee0033;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-component="logo-wordmark"] {
+    --logo-wordmark-co: var(--icon-strong-base);
+  }
+}
+
+/* An explicit theme choice beats the OS preference: the app always stamps
+   data-color-scheme on <html> (packages/ui/src/theme/context.tsx), so both
+   directions need an override or a light theme on a dark OS renders navy-on-dark. */
+[data-color-scheme="light"] [data-component="logo-wordmark"] {
+  --logo-wordmark-co: #19224c;
+}
+
+[data-color-scheme="dark"] [data-component="logo-wordmark"] {
+  --logo-wordmark-co: var(--icon-strong-base);
+}

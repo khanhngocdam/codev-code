@@ -1,0 +1,77 @@
+# Fork-only workflow: publishes codev-code (+ platform packages) to npm and,
+# for the latest channel, creates the v<version> GitHub release with the
+# platform binaries attached (the install docs and the updater's GitHub
+# fallback in src/installation/index.ts point at these releases).
+#
+# Requires the NPM_TOKEN repository secret: a granular npm automation token
+# with read/write access to the codev-code packages (bypasses 2FA prompts).
+#
+# The version comes from packages/opencode/package.json — bump it first for a
+# fork-only re-release (see README → Publishing); script/release.ts refuses to
+# republish an existing version.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "npm dist-tag to publish under"
+        type: string
+        required: false
+        default: "latest"
+
+# Never cancel a publish mid-flight; queue instead.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Authenticate npm
+        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Build and publish to npm
+        working-directory: packages/opencode
+        run: bun run release "${{ inputs.channel }}"
+
+      # dist/ holds one opencode-<platform>/ directory per target (the dist
+      # names stay pkg.name-derived — see script/build.ts) plus the main
+      # opencode/ package dir; only the platform dirs carry real binaries.
+      - name: Package release binaries
+        if: inputs.channel == 'latest'
+        working-directory: packages/opencode/dist
+        run: |
+          for dir in opencode-*/bin; do
+            key="${dir%/bin}"
+            artifact="codev-${key#opencode-}"
+            case "$key" in
+              *linux*) (cd "$dir" && tar -czf "../../$artifact.tar.gz" *) ;;
+              *)       (cd "$dir" && zip -r "../../$artifact.zip" *) ;;
+            esac
+          done
+
+      - name: Create GitHub release
+        if: inputs.channel == 'latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version packages/opencode/package.json)
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --title "v$VERSION" --generate-notes
+          gh release upload "v$VERSION" packages/opencode/dist/*.tar.gz packages/opencode/dist/*.zip --clobber

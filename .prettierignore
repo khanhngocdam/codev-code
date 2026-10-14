@@ -1,0 +1,13 @@
+sst-env.d.ts
+packages/desktop/src/bindings.ts
+packages/client/src/generated/
+packages/client/src/generated-effect/
+# Formatting realigns every row of the changed-files table, so a one-row edit
+# churns the whole file — noise in the one place that records upstream-conflict guidance.
+DIVERGENCES.md
+
+# Upstream docs merge base (see packages/web/FORK-DOCS.md). Nothing builds these;
+# their only job is to surface upstream doc changes during a sync, so reformatting
+# them is pure conflict surface. Prettier also mangles index.mdx, collapsing the
+# fenced code blocks inside <TabItem> into inline text.
+packages/web/src/content/docs/
