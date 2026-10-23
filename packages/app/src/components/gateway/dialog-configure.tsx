@@ -33,7 +33,9 @@ type Step =
 // provider to go back to), but a dialog opened on purpose needs a way out, and
 // since this one hides its close button and a backdrop click no longer closes
 // anything, leaving it persistent would strand whoever changed their mind.
-export function DialogConfigure(props: { dismissable?: boolean } = {}) {
+// `expired` is the gate re-trapping a configured install whose SSO session
+// died: the menu says why the screen is back.
+export function DialogConfigure(props: { dismissable?: boolean; expired?: boolean } = {}) {
   const dialog = useDialog()
   const language = useLanguage()
   const platform = usePlatform()
@@ -198,7 +200,9 @@ export function DialogConfigure(props: { dismissable?: boolean } = {}) {
           <Match when={step().kind === "menu"}>
             <div class="flex flex-col gap-1">
               <div class="text-16-medium text-text-strong">{language.t("gateway.configure.title")}</div>
-              <p class="text-14-regular text-text-base">{language.t("gateway.configure.description")}</p>
+              <p class="text-14-regular text-text-base">
+                {props.expired ? language.t("gateway.configure.expired") : language.t("gateway.configure.description")}
+              </p>
             </div>
             <div class="flex flex-col gap-2">
               <MenuOption

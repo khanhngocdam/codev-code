@@ -26,3 +26,9 @@ test("stays closed once a provider is connected", () => {
 test("does not fight an open dialog", () => {
   expect(shouldOpenConfigureGate({ ...base, dialogOpen: true })).toBe(false)
 })
+
+test("an expired SSO session re-traps a connected install until sign-in", () => {
+  expect(shouldOpenConfigureGate({ ...base, connected: true, sessionExpired: true })).toBe(true)
+  expect(shouldOpenConfigureGate({ ...base, connected: true, sessionExpired: true, dialogOpen: true })).toBe(false)
+  expect(shouldOpenConfigureGate({ ...base, connected: true, sessionExpired: true, isLocal: false })).toBe(false)
+})

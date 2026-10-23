@@ -8,8 +8,15 @@
 //   - syncComplete: `connected` only reflects real provider state once sync has
 //     loaded; before that the provider list is transiently empty.
 //   - connected:    a real (non-free) provider ends the forced setup.
+//   - sessionExpired: the gateway key's SSO session is dead; a connected
+//     provider does not end the gate until the user signs in again.
 //   - dialogOpen:   never stack on top of an in-progress step — only reopen
 //     once the stack has emptied.
-export function shouldOpenConfigureGate(input: { syncComplete: boolean; connected: boolean; dialogOpen: boolean }) {
-  return input.syncComplete && !input.connected && !input.dialogOpen
+export function shouldOpenConfigureGate(input: {
+  syncComplete: boolean
+  connected: boolean
+  sessionExpired?: boolean
+  dialogOpen: boolean
+}) {
+  return input.syncComplete && (!input.connected || !!input.sessionExpired) && !input.dialogOpen
 }

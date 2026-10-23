@@ -1094,6 +1094,7 @@ export const dict = {
   "sidebar.workspaces.disable": "Tắt workspace",
   "gateway.configure.title": "Thiết lập CoDev",
   "gateway.configure.description": "Kết nối một model provider để bắt đầu dùng CoDev.",
+  "gateway.configure.expired": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng SSO để tiếp tục.",
   "gateway.configure.option.sso.title": "Đăng nhập bằng SSO",
   "gateway.configure.option.sso.description": "Đăng nhập bằng tài khoản CoDev của bạn",
   "gateway.configure.option.custom.title": "Provider tùy chỉnh",

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import { createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
@@ -37,6 +37,17 @@ export function GatewayConfigureGate() {
   let gateDialogOpen = false
   // One-shot guard for the key pre-flight below.
   let checked = false
+  // Set by the key pre-flight when the SSO session behind the gateway key is
+  // dead: the gate then holds a connected install too. A completed SSO
+  // sign-in (phase "ready", set only by startLogin's success) releases it.
+  const [sessionExpired, setSessionExpired] = createSignal(false)
+  onMount(() =>
+    onCleanup(
+      platform.gatewaySso!.subscribe((state) => {
+        if (state.phase === "ready") setSessionExpired(false)
+      }),
+    ),
+  )
 
   // Stateless invariant (twin of the TUI gate in packages/tui/src/app.tsx):
   // whenever the dialog stack empties while unconfigured, reopen the gate —
@@ -48,12 +59,14 @@ export function GatewayConfigureGate() {
       isLocal: server.isLocal(),
       syncReady: serverSync().data.ready,
       connected: serverSync().data.provider.connected.length > 0,
+      sessionExpired: sessionExpired(),
       dialogOpen: dialog.active !== undefined,
     })
     if (!open) return
     gateDialogOpen = true
+    const expired = sessionExpired()
     void dialog.show(
-      () => <DialogConfigure />,
+      () => <DialogConfigure expired={expired} />,
       () => {
         gateDialogOpen = false
       },
@@ -61,9 +74,13 @@ export function GatewayConfigureGate() {
   })
 
   // Setup finished elsewhere (another window, the CLI) propagates through the
-  // provider store; drop our gate dialog when it does.
+  // provider store; drop our gate dialog when it does. An expired session is
+  // not "finished" — the provider was connected all along. Read untracked: the
+  // flag clears as soon as the sign-in succeeds, mid-flow, and must not close
+  // the dialog before the model step.
   createEffect(() => {
     if (serverSync().data.provider.connected.length === 0) return
+    if (untrack(sessionExpired)) return
     if (!gateDialogOpen) return
     dialog.setPersistent(false)
     dialog.close()
@@ -162,6 +179,12 @@ export function GatewayConfigureGate() {
       )
         .then(() => client.global.dispose())
         .catch(() => undefined)
+      return
+    }
+    // A dead SSO session ends use of CoDev even while the gateway still
+    // accepts its key: the gate above takes over, non-dismissable.
+    if (result.reason === "expired") {
+      setSessionExpired(true)
       return
     }
     // "no-key" is a machine set up with some other provider (the Custom and

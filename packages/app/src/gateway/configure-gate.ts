@@ -10,7 +10,16 @@ export function shouldOpenConfigureGate(input: {
   // Provider data has loaded; an empty list before bootstrap is not evidence.
   syncReady: boolean
   connected: boolean
+  // The gateway key's SSO session is dead: a connected provider does not end
+  // the gate until the user signs in again.
+  sessionExpired?: boolean
   dialogOpen: boolean
 }) {
-  return input.enabled && input.isLocal && input.syncReady && !input.connected && !input.dialogOpen
+  return (
+    input.enabled &&
+    input.isLocal &&
+    input.syncReady &&
+    (!input.connected || !!input.sessionExpired) &&
+    !input.dialogOpen
+  )
 }

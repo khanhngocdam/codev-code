@@ -60,8 +60,10 @@ export type GatewayKeyCheck =
   // "no-key": nothing stored — a machine set up with a non-gateway provider
   // (the Custom and Connect provider paths never write the shared auth file),
   // or never set up. "rejected": the gateway refused the stored key and the
-  // SSO session could not re-mint it without a browser sign-in.
-  | { status: "needs-login"; reason: "no-key" | "rejected" }
+  // SSO session could not re-mint it without a browser sign-in. "expired": the
+  // SSO session behind an SSO-minted key is dead — the gate traps the app
+  // until the user signs in again.
+  | { status: "needs-login"; reason: "no-key" | "rejected" | "expired" }
 
 // The signed-in identity from the shared auth file — present whenever an SSO
 // session (live or refresh-revivable) is on disk, independent of the login

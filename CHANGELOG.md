@@ -136,6 +136,17 @@ file is the human-readable summary of what changed and why.
 
 ### Gateway
 
+- **An expired SSO session now requires signing in again** — the gateway key
+  minted at sign-in kept working after the SSO session behind it had expired
+  (the 30-day refresh token rejected), so the app stayed usable with no
+  signed-in account. The startup key check now also asks SSO whether the
+  session is still alive; when SSO answers that it is dead, the terminal and
+  desktop apps open the configure screen as a forced gate with a "Your sign-in
+  has expired. Log in with SSO again to continue." notice, and chat stays
+  blocked until **Login with SSO** succeeds. The check runs only at startup, so
+  a session that expires mid-use lasts until the next launch. An unreachable
+  SSO server never locks anyone out, and a manually entered API key is not
+  tied to SSO and is never checked.
 - **A stray request can no longer crash the app during sign-in** — while
   **Login with SSO** waits for the browser, the app listens on a local port for
   the callback. A request to that port carrying a malformed `Host` header (any
@@ -344,7 +355,7 @@ key_refused`; against an older backend the previous behaviour stands.
   ran and whether they succeeded, lines added and removed, file extensions,
   skill names, the agents and models used per hour. Nothing you typed or read
   is included. Sandbox (Work) sessions are reported the same way. `codev
-  upload` now sends these statistics on demand; the full session logs are
+upload` now sends these statistics on demand; the full session logs are
   uploaded only when you ask with `codev upload --logs`. `--diagnostics`
   replaces the old `--logs` flag for printing the last run's trail. The
   desktop's **Upload Session Logs** menu item is gone. The opt-out is now

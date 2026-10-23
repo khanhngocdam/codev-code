@@ -1137,6 +1137,7 @@ export const dict = {
   "sidebar.workspaces.disable": "Disable workspaces",
   "gateway.configure.title": "Set up CoDev",
   "gateway.configure.description": "Connect a model provider to start using CoDev.",
+  "gateway.configure.expired": "Your sign-in has expired. Log in with SSO again to continue.",
   "gateway.configure.option.sso.title": "Login with SSO",
   "gateway.configure.option.sso.description": "Sign in with your CoDev account",
   "gateway.configure.option.custom.title": "Custom provider",

@@ -127,6 +127,7 @@ describe("ensureGatewayKey", () => {
           urls.push(url)
           return true
         },
+        probeSession: async () => "live",
       },
     })
     expect(result).toEqual({ status: "ok" })
@@ -135,5 +136,94 @@ describe("ensureGatewayKey", () => {
       fns: { loadApiKey: () => ({ apiKey: "sk-old" }), loadGatewayUrl: () => null },
     })
     expect(none).toEqual({ status: "needs-login", reason: "no-key" })
+  })
+
+  // An SSO-minted key (no base_url) lives only as long as the session that
+  // minted it, even while the gateway still accepts it.
+  describe("SSO session expiry", () => {
+    const ssoCreds = { apiKey: "sk-sso", model: "m" }
+    const base = { loadApiKey: () => ssoCreds, loadGatewayUrl: () => "https://saved.test" }
+
+    test("a valid SSO key with a dead session needs a fresh sign-in", async () => {
+      const result = await ensureGatewayKey({
+        fns: { ...base, validateApiKey: async () => true, probeSession: async () => "dead" },
+      })
+      expect(result).toEqual({ status: "needs-login", reason: "expired" })
+    })
+
+    test("a live or unreachable session leaves a valid SSO key alone", async () => {
+      for (const verdict of ["live", "unknown"] as const) {
+        const result = await ensureGatewayKey({
+          fns: { ...base, validateApiKey: async () => true, probeSession: async () => verdict },
+        })
+        expect(result).toEqual({ status: "ok" })
+      }
+      const thrown = await ensureGatewayKey({
+        fns: {
+          ...base,
+          validateApiKey: async () => true,
+          probeSession: async () => {
+            throw new Error("network down")
+          },
+        },
+      })
+      expect(thrown).toEqual({ status: "ok" })
+    })
+
+    test("an unreachable gateway still enforces a dead session", async () => {
+      const result = await ensureGatewayKey({
+        fns: {
+          ...base,
+          validateApiKey: async () => {
+            throw new Error("gateway down")
+          },
+          probeSession: async () => "dead",
+        },
+      })
+      expect(result).toEqual({ status: "needs-login", reason: "expired" })
+    })
+
+    test("a rejected SSO key whose session is dead reads as expired, not rejected", async () => {
+      const result = await ensureGatewayKey({
+        fns: {
+          ...base,
+          validateApiKey: async () => false,
+          silentSso: async () => null,
+          probeSession: async () => "dead",
+        },
+      })
+      expect(result).toEqual({ status: "needs-login", reason: "expired" })
+      const unknown = await ensureGatewayKey({
+        fns: {
+          ...base,
+          validateApiKey: async () => false,
+          silentSso: async () => null,
+          probeSession: async () => "unknown",
+        },
+      })
+      expect(unknown).toEqual({ status: "needs-login", reason: "rejected" })
+    })
+
+    test("a manually entered key is never tied to the SSO session", async () => {
+      let probed = false
+      const probeSession = async () => {
+        probed = true
+        return "dead" as const
+      }
+      expect(
+        await ensureGatewayKey({ fns: { loadApiKey: () => creds, validateApiKey: async () => true, probeSession } }),
+      ).toEqual({ status: "ok" })
+      expect(
+        await ensureGatewayKey({
+          fns: {
+            loadApiKey: () => creds,
+            validateApiKey: async () => false,
+            silentSso: async () => null,
+            probeSession,
+          },
+        }),
+      ).toEqual({ status: "needs-login", reason: "rejected" })
+      expect(probed).toBe(false)
+    })
   })
 })

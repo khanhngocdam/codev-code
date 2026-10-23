@@ -87,7 +87,7 @@ import { DialogVariant } from "./component/dialog-variant"
 import { createTuiAttention } from "./attention"
 import * as TuiAudio from "./audio"
 import { shouldNudgeSignIn } from "@codev/upload/nudge"
-import { ensureGatewayKey } from "@codev/gateway"
+import { ensureGatewayKey, loadAuth } from "@codev/gateway"
 import { win32DisableProcessedInput, win32FlushInputBuffer, win32RasterFontConsole } from "./terminal-win32"
 import { destroyRenderer } from "./util/renderer"
 import { cliErrorMessage, errorFormat } from "./util/error"
@@ -699,16 +699,26 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
   // (double Ctrl+C) leaves the gate. A stateless invariant like this subsumes
   // the one-shot open-on-startup trigger and needs no per-step escape handling
   // inside the flows (Connect provider is upstream's dialog — untouched).
+  // An expired SSO session (set by the key pre-flight below) holds the gate
+  // open on a connected install too; only a completed SSO sign-in, which
+  // leaves a live session on disk, releases it.
+  const [sessionExpired, setSessionExpired] = createSignal(false)
   createEffect(() => {
+    if (sessionExpired() && dialog.stack.length === 0 && loadAuth()) {
+      setSessionExpired(false)
+      return
+    }
     if (
       !shouldOpenConfigureGate({
         syncComplete: sync.status === "complete",
         connected: connected(),
+        sessionExpired: sessionExpired(),
         dialogOpen: dialog.stack.length > 0,
       })
     )
       return
-    dialog.replace(() => <DialogConfigure />)
+    const expired = sessionExpired()
+    dialog.replace(() => <DialogConfigure expired={expired} />)
   })
 
   // Fork: `codev configure` re-opens the gateway configure dialog on demand.
@@ -746,6 +756,12 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
           )
           await sdk.client.instance.dispose()
           await sync.bootstrap()
+          return
+        }
+        // A dead SSO session ends use of CoDev even while the gateway still
+        // accepts its key: the gate takes over, non-dismissable.
+        if (result.reason === "expired") {
+          setSessionExpired(true)
           return
         }
         // "no-key" is a machine set up with some other provider (or not at

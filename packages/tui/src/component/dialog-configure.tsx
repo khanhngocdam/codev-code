@@ -14,7 +14,7 @@ import {
   silentSso,
 } from "@codev/gateway"
 import { spawnStatsDaemon } from "@codev/upload/spawn"
-import { TextareaRenderable } from "@opentui/core"
+import { TextareaRenderable, TextAttributes } from "@opentui/core"
 import open from "open"
 import { createSignal, onMount, Show, type Accessor } from "solid-js"
 import { useClipboard } from "../context/clipboard"
@@ -64,7 +64,10 @@ interface FlowContext {
 // `dismissable` is for the startup key pre-flight in app.tsx: a provider IS
 // configured there — its gateway key is just dead — so this is not the setup
 // screen the app traps you on, and escape has to be a way out.
-export function DialogConfigure(props: { dismissable?: boolean } = {}) {
+// `expired` is the gate re-trapping a configured install whose SSO session
+// died: it says why the screen is back.
+export function DialogConfigure(props: { dismissable?: boolean; expired?: boolean } = {}) {
+  const { theme } = useTheme()
   const ctx: FlowContext = {
     dialog: useDialog(),
     sdk: useSDK(),
@@ -84,6 +87,16 @@ export function DialogConfigure(props: { dismissable?: boolean } = {}) {
   return (
     <DialogSelect
       title="Configure CoDev Code"
+      titleView={
+        props.expired ? (
+          <box>
+            <text fg={theme.text} attributes={TextAttributes.BOLD}>
+              Configure CoDev Code
+            </text>
+            <text fg={theme.warning}>Your sign-in has expired. Log in with SSO again to continue.</text>
+          </box>
+        ) : undefined
+      }
       persistent={!props.dismissable}
       renderFilter={false}
       options={[

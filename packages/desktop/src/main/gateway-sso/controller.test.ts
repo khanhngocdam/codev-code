@@ -466,10 +466,24 @@ describe("gateway sso controller", () => {
           seen = baseUrl
           return true
         },
+        probeSession: async () => "live",
       })
 
       expect(await controller.ensureKey()).toEqual({ status: "ok" })
       expect(seen).toBe("https://saved.test")
+    })
+
+    // The renderer's gate traps the app on this reason, so the controller
+    // must hand it through untouched.
+    test("passes an expired SSO session through to the renderer", async () => {
+      const controller = controllerWith({
+        loadApiKey: () => ({ apiKey: "sk-old", model: "m" }),
+        loadGatewayUrl: () => "https://saved.test",
+        validateApiKey: async () => true,
+        probeSession: async () => "dead",
+      })
+
+      expect(await controller.ensureKey()).toEqual({ status: "needs-login", reason: "expired" })
     })
   })
 })

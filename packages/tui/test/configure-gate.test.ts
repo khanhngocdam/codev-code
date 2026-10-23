@@ -19,4 +19,16 @@ describe("shouldOpenConfigureGate", () => {
   test("never stacks on top of an in-progress step — waits for the stack to empty", () => {
     expect(shouldOpenConfigureGate({ syncComplete: true, connected: false, dialogOpen: true })).toBe(false)
   })
+
+  test("an expired SSO session re-traps a connected install until sign-in", () => {
+    expect(
+      shouldOpenConfigureGate({ syncComplete: true, connected: true, sessionExpired: true, dialogOpen: false }),
+    ).toBe(true)
+    expect(
+      shouldOpenConfigureGate({ syncComplete: true, connected: true, sessionExpired: true, dialogOpen: true }),
+    ).toBe(false)
+    expect(
+      shouldOpenConfigureGate({ syncComplete: false, connected: true, sessionExpired: true, dialogOpen: false }),
+    ).toBe(false)
+  })
 })

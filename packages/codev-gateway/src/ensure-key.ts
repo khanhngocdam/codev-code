@@ -1,7 +1,7 @@
 import { loadApiKey, loadGatewayUrl, saveApiKey, type AuthData } from "./auth-file"
 import { fetchApiKey, validateApiKey } from "./backend"
 import { GATEWAY_PROVIDER, LEGACY_GATEWAY_PROVIDER_IDS } from "./provider"
-import { silentSso } from "./sso"
+import { probeSession, silentSso } from "./sso"
 
 // Cap the key check so a slow or hung gateway never delays startup. A real
 // /key/info round-trip is far under this; past it we cannot prove the key is
@@ -20,14 +20,18 @@ export type GatewayKeyCheck =
   | { status: "refreshed"; providerIDs: string[]; apiKey: string; baseUrl: string; auth: AuthData }
   // "no-key": nothing stored — a machine set up with a non-gateway provider,
   // or never set up. "rejected": the gateway refused the stored key and the
-  // SSO session could not re-mint it without a browser sign-in.
-  | { status: "needs-login"; reason: "no-key" | "rejected" }
+  // SSO session could not re-mint it without a browser sign-in. "expired": the
+  // key was minted through SSO and the IdP has definitively rejected that
+  // session's refresh token, so CoDev must not be used until the user signs in
+  // again — whether or not the gateway still accepts the key.
+  | { status: "needs-login"; reason: "no-key" | "rejected" | "expired" }
 
 export type EnsureKeyFns = {
   loadApiKey: typeof loadApiKey
   loadGatewayUrl: typeof loadGatewayUrl
   validateApiKey: typeof validateApiKey
   silentSso: typeof silentSso
+  probeSession: typeof probeSession
   fetchApiKey: typeof fetchApiKey
   saveApiKey: typeof saveApiKey
 }
@@ -61,6 +65,7 @@ export async function ensureGatewayKey(options: EnsureKeyOptions = {}): Promise<
     loadGatewayUrl,
     validateApiKey,
     silentSso,
+    probeSession,
     fetchApiKey,
     saveApiKey,
     ...options.fns,
@@ -79,10 +84,21 @@ export async function ensureGatewayKey(options: EnsureKeyOptions = {}): Promise<
     fns.validateApiKey(creds.apiKey, baseUrl, fetchOpts).catch(() => null),
     new Promise<null>((resolve) => setTimeout(resolve, options.timeoutMs ?? KEY_CHECK_TIMEOUT_MS, null)),
   ])
-  if (valid !== false) return { status: "ok" }
+  // SSO-minted keys record no base_url; a manually entered key does, and is
+  // not tied to any SSO session.
+  const ssoMinted = !creds.baseUrl
+  const sessionDead = async () =>
+    ssoMinted && (await fns.probeSession(fetchOpts).catch(() => "unknown" as const)) === "dead"
+  if (valid !== false) {
+    if (await sessionDead()) return { status: "needs-login", reason: "expired" }
+    return { status: "ok" }
+  }
 
   const auth = await fns.silentSso(fetchOpts).catch(() => null)
-  if (!auth) return { status: "needs-login", reason: "rejected" }
+  if (!auth) {
+    if (await sessionDead()) return { status: "needs-login", reason: "expired" }
+    return { status: "needs-login", reason: "rejected" }
+  }
   const refreshed = await fns.fetchApiKey(auth.access_token, fetchOpts).catch(() => "")
   if (!refreshed) return { status: "needs-login", reason: "rejected" }
 
