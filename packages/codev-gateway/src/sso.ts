@@ -373,7 +373,13 @@ function getAuthCode(
       `&state=${expectedState}` +
       `&nonce=${nonce}` +
       `&code_challenge=${codeChallenge}` +
-      `&code_challenge_method=S256`
+      `&code_challenge_method=S256` +
+      // OIDC's own re-authentication signal, in place of an earlier bounce
+      // through the wrapper's /logout: that endpoint answered a sign-in with no
+      // live IdP session with its refusal page, and it was the first window a
+      // fresh machine ever opened. A wrapper that ignores prompt=login reuses
+      // the live session instead, which is the recoverable outcome.
+      (forceLogin ? `&prompt=login` : ``)
 
     const loopbackAuthorizeUrl = (port: number) => buildAuthorizeUrl(`http://127.0.0.1:${port}/callback`)
     const manualAuthorizeUrl = buildAuthorizeUrl(LOGIN_SUCCESS_URL)
@@ -436,15 +442,6 @@ function getAuthCode(
         return
       }
 
-      // force-login only: the IdP has just killed its session cookie and
-      // redirected back here — bounce on to /authorize so it shows the
-      // credential form.
-      if (url.pathname === "/logout-done") {
-        res.writeHead(302, { Location: loopbackAuthorizeUrl(boundPort) })
-        res.end()
-        return
-      }
-
       if (url.pathname !== "/callback") {
         res.writeHead(404, { "Content-Type": "text/plain" })
         res.end("Not found")
@@ -503,12 +500,9 @@ function getAuthCode(
         return
       }
       boundPort = (server.address() as AddressInfo).port
-      // Local browser: loopback authorize (on force-login via the /logout
-      // bounce that clears the IdP cookie first). Manual channel: the public
+      // Local browser: the loopback authorize URL. Manual channel: the public
       // success-page authorize URL a remote browser can complete.
-      const initialUrl = forceLogin
-        ? `${SSO_URL}/logout?redirect_uri=${encodeURIComponent(`http://127.0.0.1:${boundPort}/logout-done`)}`
-        : loopbackAuthorizeUrl(boundPort)
+      const initialUrl = loopbackAuthorizeUrl(boundPort)
 
       // Arm the timeout before handing control to the caller so a caller that
       // settles synchronously clears a real timer instead of leaking one.
@@ -519,11 +513,7 @@ function getAuthCode(
 
       options.onReady(
         () => {
-          options.onLog(
-            forceLogin
-              ? "Opening browser to end existing SSO session and re-login..."
-              : "Opening browser for SSO login...",
-          )
+          options.onLog("Opening browser for SSO login...")
           options.openUrl(initialUrl).catch(() => {})
         },
         manualAuthorizeUrl,

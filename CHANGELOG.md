@@ -136,6 +136,16 @@ file is the human-readable summary of what changed and why.
 
 ### Gateway
 
+- **The first sign-in on a new machine no longer opens a refusal page** — with
+  no `auth.json` on disk the browser was sent to the SSO wrapper's `/logout`
+  first, to clear the IdP's session cookie, and only bounced on to `/authorize`
+  afterwards. A logout with no live session is answered with the wrapper's
+  refusal page, so the first window a new user ever saw was an error, and only
+  the dialog's own link — which has always pointed straight at `/authorize` —
+  reached a login form. The browser now opens `/authorize` directly, carrying
+  OIDC's `prompt=login` where the logout bounce used to force re-authentication.
+  A wrapper that ignores `prompt=login` reuses the live session rather than
+  refusing the sign-in.
 - **An expired SSO session now requires signing in again** — the gateway key
   minted at sign-in kept working after the SSO session behind it had expired
   (the 30-day refresh token rejected), so the app stayed usable with no

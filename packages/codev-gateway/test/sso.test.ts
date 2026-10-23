@@ -187,6 +187,30 @@ describe("login", () => {
     throw new Error("must not be called")
   }) as typeof fetch
 
+  // The first browser window a fresh machine opened used to be the wrapper's
+  // /logout, which answers a sign-in that has no live IdP session with its
+  // refusal page: the first attempt always failed, and only the dialog's own
+  // link (a plain /authorize) ever reached a login form.
+  test("a fresh home opens the authorize URL with prompt=login", async () => {
+    const abort = new AbortController()
+    const opened = await new Promise<string>((resolve) => {
+      void login({
+        onLog: () => {},
+        onReady: (open) => open(),
+        openUrl: async (url) => resolve(url),
+        fetchImpl: noFetch,
+        signal: abort.signal,
+      }).catch(() => {})
+    })
+    abort.abort()
+    const url = new URL(opened)
+    expect(url.pathname.endsWith("/authorize")).toBe(true)
+    expect(url.searchParams.get("prompt")).toBe("login")
+    const redirect = new URL(url.searchParams.get("redirect_uri")!)
+    expect(redirect.hostname).toBe("127.0.0.1")
+    expect(redirect.pathname).toBe("/callback")
+  })
+
   // The interactive flow up to onReady is pure loopback: no IdP round-trip
   // happens until a callback or paste lands, so the abort contract can be
   // exercised against the real login() with the browser launcher stubbed.
@@ -208,8 +232,8 @@ describe("login", () => {
         },
       )
     })
-    // openUrl receives the loopback URL (a fresh home has no auth.json, so it
-    // is the force-login bounce whose redirect_uri names the callback port).
+    // openUrl receives the loopback authorize URL, whose redirect_uri names
+    // the callback port.
     const port = new URL(new URL(await ready).searchParams.get("redirect_uri")!).port
     expect(await loopbackAlive(port)).toBe(true)
     abort.abort()
