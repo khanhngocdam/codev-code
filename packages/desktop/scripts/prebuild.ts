@@ -19,7 +19,14 @@ await $`bun ./scripts/copy-metainfo.ts ${channel}`
 // process.arch at run time. Installing every CPU's optional packages for the
 // host OS is additive (the host's own stay put) and leaves the lockfile as it
 // is. Same story for darwin-x64 on Apple Silicon, which --universal needs.
-await $`cd ../.. && bun install ${"--cpu=*"}`
+//
+// --ignore-scripts: the root install already ran trusted install scripts; a
+// second pass only needs other-arch optional packages (prebuilt). Re-running
+// tree-sitter-powershell's script on Windows CI fails looking for node-gyp
+// under node_modules/ after setup-bun's --linker hoisted layout.
+// --linker hoisted on win32 keeps that second pass on the same linker the
+// action used, so bun does not reshuffle the tree mid-build.
+await $`cd ../.. && bun install --cpu=* --ignore-scripts ${process.platform === "win32" ? "--linker=hoisted" : []}`
 
 await $`cd ../opencode && bun script/build-node.ts`
 
