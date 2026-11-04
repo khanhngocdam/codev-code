@@ -15,7 +15,10 @@ function mimeToModality(mime: string): Modality | undefined {
   return undefined
 }
 
-export const OUTPUT_TOKEN_MAX = 32_000
+// Cap on per-request maxOutputTokens. Matches packages/codev-gateway
+// DEFAULT_OUTPUT_TOKENS (65536) so configure's limit.output is not silently
+// clamped below the catalog value. Override with CODEV_EXPERIMENTAL_OUTPUT_TOKEN_MAX.
+export const OUTPUT_TOKEN_MAX = 65_536
 
 // OpenAI Responses `include` value that returns the encrypted reasoning state
 // needed for stateless multi-turn reasoning (store: false). Hoisted so every

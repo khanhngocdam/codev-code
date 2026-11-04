@@ -878,6 +878,103 @@ it.instance("loop continues when finish is unknown", () =>
   }),
 )
 
+const seedThinkingOnly = Effect.fn("test.seedThinkingOnly")(function* (
+  sessionID: SessionID,
+  opts?: { finish?: "stop" | "length" },
+) {
+  const session = yield* Session.Service
+  const msg = yield* user(sessionID, "hello")
+  const assistant: SessionV1.Assistant = {
+    id: MessageID.ascending(),
+    role: "assistant",
+    parentID: msg.id,
+    sessionID,
+    mode: "build",
+    agent: "build",
+    cost: 0,
+    path: { cwd: "/tmp", root: "/tmp" },
+    tokens: { input: 0, output: 0, reasoning: 100, cache: { read: 0, write: 0 } },
+    modelID: ref.modelID,
+    providerID: ref.providerID,
+    time: { created: Date.now(), completed: Date.now() },
+    finish: opts?.finish ?? "stop",
+  }
+  yield* session.updateMessage(assistant)
+  yield* session.updatePart({
+    id: PartID.ascending(),
+    messageID: assistant.id,
+    sessionID,
+    type: "reasoning",
+    text: "still thinking",
+    time: { start: Date.now(), end: Date.now() },
+  })
+  return { user: msg, assistant }
+})
+
+it.instance("loop continues after a thinking-only stop finish", () =>
+  Effect.gen(function* () {
+    const { llm } = yield* useServerConfig(providerCfg)
+    const prompt = yield* SessionPrompt.Service
+    const sessions = yield* Session.Service
+    const session = yield* sessions.create({
+      title: "Pinned",
+      permission: [{ permission: "*", pattern: "*", action: "allow" }],
+    })
+    // Pre-seeded thinking-only assistant with a clean stop: previously the
+    // loop went idle here with no reply. The next provider turn should run.
+    yield* seedThinkingOnly(session.id, { finish: "stop" })
+    yield* llm.text("recovered")
+
+    const result = yield* prompt.loop({ sessionID: session.id })
+    expect(yield* llm.calls).toBe(1)
+    expect(result.info.role).toBe("assistant")
+    if (result.info.role === "assistant") {
+      expect(result.parts.some((part) => part.type === "text" && part.text === "recovered")).toBe(true)
+      expect(result.info.finish).toBe("stop")
+      expect(result.info.error).toBeUndefined()
+    }
+    const msgs = yield* MessageV2.filterCompactedEffect(session.id)
+    expect(
+      msgs.some(
+        (msg) =>
+          msg.info.role === "user" &&
+          msg.parts.some(
+            (part) => part.type === "text" && part.synthetic === true && part.text.includes("finished after thinking"),
+          ),
+      ),
+    ).toBe(true)
+  }),
+)
+
+it.instance("loop errors after repeated thinking-only stop finishes", () =>
+  Effect.gen(function* () {
+    const { llm } = yield* useServerConfig(providerCfg)
+    const prompt = yield* SessionPrompt.Service
+    const sessions = yield* Session.Service
+    const session = yield* sessions.create({
+      title: "Pinned",
+      permission: [{ permission: "*", pattern: "*", action: "allow" }],
+    })
+    yield* seedThinkingOnly(session.id, { finish: "length" })
+    // Two empty provider turns after the seeded one: recover, recover, then error.
+    yield* llm.push(reply().stop())
+    yield* llm.push(reply().stop())
+
+    const result = yield* prompt.loop({ sessionID: session.id })
+    expect(yield* llm.calls).toBe(2)
+    expect(result.info.role).toBe("assistant")
+    if (result.info.role === "assistant") {
+      expect(result.info.error?.name).toBe("APIError")
+      expect(result.info.error?.data).toEqual(
+        expect.objectContaining({
+          message: expect.stringContaining("finished after thinking"),
+          metadata: { code: "MessageOutputLengthError" },
+        }),
+      )
+    }
+  }),
+)
+
 it.instance("glob tool keeps instance context during prompt runs", () =>
   Effect.gen(function* () {
     const { dir, llm } = yield* useServerConfig(providerCfg)

@@ -125,6 +125,18 @@ file is the human-readable summary of what changed and why.
 
 ### Sessions
 
+- **Per-turn output budget matches the gateway catalog (65k)** — configure
+  already wrote `limit.output: 65536` for gateway models, but each request
+  was still clamped to 32k, so a thinking-heavy turn (e.g. GLM-5.3-Flash)
+  could spend the whole budget on reasoning and finish with no answer.
+  The request ceiling is now 65,536, matching the catalog default; raise
+  further with `CODEV_EXPERIMENTAL_OUTPUT_TOKEN_MAX` if the gateway allows it.
+- **Thinking-only turns no longer go idle silently** — when a model finished
+  with `stop`/`length` after reasoning but produced no reply and no tool call,
+  the session used to stop as if the turn had succeeded. It now continues up
+  to two times with a short synthetic prompt (compacting first if context is
+  full), and if it is still empty surfaces a clear error asking you to send
+  a message to continue.
 - **Git branch in the session composer** — open sessions now show the current
   git branch of their directory in the composer's control row, right of the
   model picker, on both Code and Work (a sandbox session shows the guest

@@ -79,6 +79,19 @@ IMPORTANT:
 - Complete all necessary research and tool calls BEFORE calling this tool
 - This tool provides your final answer - no further actions are taken after calling it`
 
+// A turn that ends on stop/length with only reasoning (no text, no tool) used to
+// exit the loop as a successful finish — Thinking then idle silence. Recover a
+// bounded number of times with a synthetic continuation, then surface an error.
+const EMPTY_AFTER_THINKING_MAX = 2
+const EMPTY_AFTER_THINKING_PROMPT =
+  "Your previous turn finished after thinking without a reply or tool call. Continue the task with a concrete next action — reply with text or use a tool."
+const EMPTY_AFTER_THINKING_ERROR =
+  "The model finished after thinking without producing a reply or tool call. Send a message to continue."
+
+function hasDeliverable(parts: readonly SessionV1.Part[]) {
+  return parts.some((part) => (part.type === "text" && part.text.trim().length > 0) || part.type === "tool")
+}
+
 const STRUCTURED_OUTPUT_SYSTEM_PROMPT = `IMPORTANT: The user has requested structured output. You MUST use the StructuredOutput tool to provide your final response. Do NOT respond with plain text - you MUST call the StructuredOutput tool with your answer formatted according to the schema.`
 
 function mcpResourceBase64Size(value: string) {
@@ -1083,6 +1096,7 @@ const layer = Layer.effect(
         const ctx = yield* InstanceState.context
         let structured: unknown
         let step = 0
+        let emptyAfterThinking = 0
         const session = yield* sessions.get(sessionID).pipe(Effect.orDie)
 
         while (true) {
@@ -1130,6 +1144,61 @@ const layer = Layer.effect(
                 tool: orphan.tool,
                 callID: orphan.callID,
               })
+            }
+            // Thinking-only stop/length: no text and no tool, but a clean finish.
+            // Do not idle — recover a few times, then surface a visible error.
+            const emptyThinking =
+              !lastAssistant.error &&
+              ["length", "stop"].includes(lastAssistant.finish) &&
+              !hasDeliverable(lastAssistantMsg?.parts ?? [])
+            if (emptyThinking) {
+              if (emptyAfterThinking < EMPTY_AFTER_THINKING_MAX) {
+                emptyAfterThinking++
+                yield* Effect.logInfo("empty after thinking — continuing", {
+                  "session.id": sessionID,
+                  messageID: lastAssistant.id,
+                  finish: lastAssistant.finish,
+                  attempt: emptyAfterThinking,
+                })
+                const model = yield* getModel(lastUser.model.providerID, lastUser.model.modelID, sessionID)
+                if (yield* compaction.isOverflow({ tokens: lastAssistant.tokens, model })) {
+                  yield* compaction.create({
+                    sessionID,
+                    agent: lastUser.agent,
+                    model: lastUser.model,
+                    auto: true,
+                    overflow: lastAssistant.finish === "length",
+                  })
+                  continue
+                }
+                const cont: SessionV1.User = {
+                  id: MessageID.ascending(),
+                  sessionID,
+                  role: "user",
+                  time: { created: Date.now() },
+                  agent: lastUser.agent,
+                  model: lastUser.model,
+                }
+                yield* sessions.updateMessage(cont)
+                yield* sessions.updatePart({
+                  id: PartID.ascending(),
+                  messageID: cont.id,
+                  sessionID,
+                  type: "text",
+                  text: EMPTY_AFTER_THINKING_PROMPT,
+                  synthetic: true,
+                } satisfies SessionV1.TextPart)
+                continue
+              }
+              lastAssistant.error = new SessionV1.APIError({
+                message: EMPTY_AFTER_THINKING_ERROR,
+                isRetryable: false,
+                metadata: { code: "MessageOutputLengthError" },
+              }).toObject()
+              yield* sessions.updateMessage(lastAssistant)
+              yield* events.publish(Session.Event.Error, { sessionID, error: lastAssistant.error })
+              yield* Effect.logInfo("exiting loop", { "session.id": sessionID })
+              break
             }
             // "unknown" means the stream ended without a real finish frame —
             // the provider (or a proxy) hung up mid-turn. The empty variant is
