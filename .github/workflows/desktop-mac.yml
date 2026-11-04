@@ -43,10 +43,13 @@ jobs:
         working-directory: packages/desktop
         run: bun run install-electron
 
+      # electron-vite inlines the opencode node sidecar into main; the default
+      # ~2 GB Node heap OOMs on GitHub macos runners (SIGABRT / exit 134).
       - name: Build
         working-directory: packages/desktop
         env:
           CODEV_CHANNEL: ${{ inputs.channel }}
+          NODE_OPTIONS: --max-old-space-size=8192
         run: bun run build
 
       # Unsigned on purpose until Apple secrets exist. --universal matches the
@@ -56,6 +59,7 @@ jobs:
         env:
           CODEV_CHANNEL: ${{ inputs.channel }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          NODE_OPTIONS: --max-old-space-size=8192
         run: bunx electron-builder --mac --universal -c.mac.notarize=false --config electron-builder.config.ts
 
       - name: Upload artifacts
