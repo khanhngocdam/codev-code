@@ -3,6 +3,9 @@ dist
 dist-*
 gen
 app.log
+# Temporary per-target scripts (if any). Do not ignore build-node.ts — desktop
+# prebuild/predev call it and CI has no local copy when the pattern eats it.
 script/build-*.ts
+!script/build-node.ts
 temporary-*.md
 .artifacts
