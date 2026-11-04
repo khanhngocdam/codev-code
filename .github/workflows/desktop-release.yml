@@ -1,0 +1,117 @@
+# Manual desktop release build for all three OSes. Mirrors the old per-platform
+# prompts: CODEV_CHANNEL=prod → build → electron-builder --publish always →
+# stage-release. Uploads staged dist/release as Actions artifacts only — MinIO
+# and Apple/Azure signing stay out of scope until credentials exist.
+name: desktop-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Desktop channel (prod/beta write update manifests)"
+        type: choice
+        required: true
+        default: prod
+        options:
+          - prod
+          - beta
+          - dev
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: mac
+            runner: macos-latest
+            # Universal dmg+zip; unsigned until Apple secrets exist.
+            package: bunx electron-builder --mac --universal --config electron-builder.config.ts --publish always -c.mac.notarize=false
+          - os: linux
+            # Pin 24.04: same host family as other desktop/Linux CI; rpmbuild via apt.
+            runner: ubuntu-24.04
+            package: bunx electron-builder --linux --x64 --arm64 --config electron-builder.config.ts --publish always
+          - os: win
+            runner: windows-latest
+            # One run for both arches so latest.yml lists both (prompt requirement).
+            package: bunx electron-builder --win --x64 --arm64 --config electron-builder.config.ts --publish always
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install Linux packaging tools
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Clean previous desktop outputs
+        working-directory: packages/desktop
+        shell: bash
+        run: rm -rf dist out
+
+      # Electron 42 no longer downloads itself in postinstall; same as predev.ts.
+      - name: Install Electron binary
+        working-directory: packages/desktop
+        run: bun run install-electron
+
+      # electron-vite inlines the opencode node sidecar into main; the default
+      # ~2 GB Node heap OOMs on GitHub runners (SIGABRT / exit 134).
+      - name: Build
+        working-directory: packages/desktop
+        env:
+          CODEV_CHANNEL: ${{ inputs.channel }}
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: bun run build
+
+      - name: Package
+        working-directory: packages/desktop
+        env:
+          CODEV_CHANNEL: ${{ inputs.channel }}
+          NODE_OPTIONS: --max-old-space-size=8192
+          # Mac: ad-hoc until CSC_LINK / notarize secrets exist.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.os == 'mac' && 'false' || 'true' }}
+        run: ${{ matrix.package }}
+
+      # Lays out latest*.yml + <version>/ the way the update bucket expects.
+      # Without CODEV_UPDATE_TARGET this only prints the mc cp commands.
+      - name: Stage release
+        working-directory: packages/desktop
+        env:
+          CODEV_CHANNEL: ${{ inputs.channel }}
+        run: bun run stage-release
+
+      - name: Upload staged release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codev-desktop-${{ matrix.os }}-${{ inputs.channel }}
+          path: packages/desktop/dist/release
+          if-no-files-found: error
+          retention-days: 14
+
+      # deb/rpm are manual downloads only — not in the update manifests.
+      - name: Upload Linux deb/rpm
+        if: matrix.os == 'linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codev-desktop-linux-packages-${{ inputs.channel }}
+          path: |
+            packages/desktop/dist/*.deb
+            packages/desktop/dist/*.rpm
+          if-no-files-found: warn
+          retention-days: 14
