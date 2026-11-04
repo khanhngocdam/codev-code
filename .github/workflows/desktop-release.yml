@@ -8,14 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: "Desktop channel (prod/beta write update manifests)"
+        description: "Desktop channel (prod/beta write update manifests; use desktop-dev for test)"
         type: choice
         required: true
         default: prod
         options:
           - prod
           - beta
-          - dev
 
 concurrency:
   group: desktop-release-${{ github.ref }}
