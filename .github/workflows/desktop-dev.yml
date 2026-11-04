@@ -1,0 +1,86 @@
+# Manual desktop build for the dev channel (test installs). Same 3-OS matrix as
+# desktop-release, but CODEV_CHANNEL=dev has no publish config — no latest*.yml,
+# no stage-release, no MinIO layout. Artifacts are raw installers for QA only.
+name: desktop-dev
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  CODEV_CHANNEL: dev
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: mac
+            runner: macos-latest
+            # dmg only — enough to sideload/test; zip is for the updater path.
+            package: bunx electron-builder --mac --universal --config electron-builder.config.ts -c.mac.target=dmg -c.mac.notarize=false
+            artifact: packages/desktop/dist/*.dmg
+          - os: linux
+            runner: ubuntu-24.04
+            # x64 only for faster test builds; arm64 still available via desktop-release.
+            package: bunx electron-builder --linux --x64 --config electron-builder.config.ts
+            artifact: |
+              packages/desktop/dist/*.AppImage
+              packages/desktop/dist/*.deb
+              packages/desktop/dist/*.rpm
+          - os: win
+            runner: windows-latest
+            package: bunx electron-builder --win --x64 --config electron-builder.config.ts
+            artifact: packages/desktop/dist/*.exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install Linux packaging tools
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
+      - name: Clean previous desktop outputs
+        working-directory: packages/desktop
+        shell: bash
+        run: rm -rf dist out
+
+      - name: Install Electron binary
+        working-directory: packages/desktop
+        run: bun run install-electron
+
+      - name: Build
+        working-directory: packages/desktop
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: bun run build
+
+      - name: Package
+        working-directory: packages/desktop
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.os == 'mac' && 'false' || 'true' }}
+        run: ${{ matrix.package }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codev-desktop-${{ matrix.os }}-dev
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 7
