@@ -12,7 +12,7 @@ function input(npm: string) {
 
 function output(options: Record<string, unknown>) {
   return {
-    maxOutputTokens: 32_000,
+    maxOutputTokens: 65_536,
     options,
   } as Parameters<ChatParams>[1]
 }
@@ -33,7 +33,7 @@ describe("CerebrasPlugin", () => {
 
     await hook(input("@ai-sdk/cerebras"), params)
 
-    expect(params.maxOutputTokens).toBe(32_000)
+    expect(params.maxOutputTokens).toBe(65_536)
   })
 
   test("does not change other providers", async () => {
@@ -42,6 +42,6 @@ describe("CerebrasPlugin", () => {
 
     await hook(input("@ai-sdk/openai"), params)
 
-    expect(params.maxOutputTokens).toBe(32_000)
+    expect(params.maxOutputTokens).toBe(65_536)
   })
 })
