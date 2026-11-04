@@ -1,0 +1,70 @@
+# Manual macOS desktop build. Produces unsigned .dmg/.zip artifacts for download.
+# Signing/notarization and MinIO upload are intentionally out of scope here —
+# set CSC_IDENTITY_AUTO_DISCOVERY back on and drop -c.mac.notarize=false once
+# Apple credentials are in repo secrets.
+name: desktop-mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Desktop channel (prod writes update manifests)"
+        type: choice
+        required: true
+        default: prod
+        options:
+          - prod
+          - beta
+          - dev
+
+concurrency:
+  group: desktop-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      # Electron 42 no longer downloads itself in postinstall; same as predev.ts.
+      - name: Install Electron binary
+        working-directory: packages/desktop
+        run: bun run install-electron
+
+      - name: Build
+        working-directory: packages/desktop
+        env:
+          CODEV_CHANNEL: ${{ inputs.channel }}
+        run: bun run build
+
+      # Unsigned on purpose until Apple secrets exist. --universal matches the
+      # artifacts already on the update feed (…-mac-universal.{dmg,zip}).
+      - name: Package
+        working-directory: packages/desktop
+        env:
+          CODEV_CHANNEL: ${{ inputs.channel }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: bunx electron-builder --mac --universal -c.mac.notarize=false --config electron-builder.config.ts
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codev-desktop-mac-${{ inputs.channel }}
+          path: |
+            packages/desktop/dist/*.dmg
+            packages/desktop/dist/*.zip
+            packages/desktop/dist/latest*.yml
+          if-no-files-found: error
+          retention-days: 14
