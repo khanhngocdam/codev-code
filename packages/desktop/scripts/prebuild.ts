@@ -26,7 +26,9 @@ await $`bun ./scripts/copy-metainfo.ts ${channel}`
 // under node_modules/ after setup-bun's --linker hoisted layout.
 // --linker hoisted on win32 keeps that second pass on the same linker the
 // action used, so bun does not reshuffle the tree mid-build.
-await $`cd ../.. && bun install --cpu=* --ignore-scripts ${process.platform === "win32" ? "--linker=hoisted" : []}`
+// `--cpu=*` must go through ${} — a bare * is glob-expanded by Bun's shell
+// ("bun: no matches found: --cpu=*") on Linux/macOS.
+await $`cd ../.. && bun install ${"--cpu=*"} ${"--ignore-scripts"} ${process.platform === "win32" ? "--linker=hoisted" : []}`
 
 await $`cd ../opencode && bun script/build-node.ts`
 
