@@ -52,23 +52,21 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: bun run build
 
-      # Unsigned on purpose until Apple secrets exist. --universal matches the
-      # artifacts already on the update feed (…-mac-universal.{dmg,zip}).
+      # Unsigned on purpose until Apple secrets exist. Only .dmg for manual
+      # download — the config also lists zip (updater), but that roughly doubles
+      # the GitHub artifact size (~244MB dmg + ~244MB zip → ~480MB).
       - name: Package
         working-directory: packages/desktop
         env:
           CODEV_CHANNEL: ${{ inputs.channel }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           NODE_OPTIONS: --max-old-space-size=8192
-        run: bunx electron-builder --mac --universal -c.mac.notarize=false --config electron-builder.config.ts
+        run: bunx electron-builder --mac --universal -c.mac.target=dmg -c.mac.notarize=false --config electron-builder.config.ts
 
       - name: Upload artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: codev-desktop-mac-${{ inputs.channel }}
-          path: |
-            packages/desktop/dist/*.dmg
-            packages/desktop/dist/*.zip
-            packages/desktop/dist/latest*.yml
+          path: packages/desktop/dist/*.dmg
           if-no-files-found: error
           retention-days: 14
